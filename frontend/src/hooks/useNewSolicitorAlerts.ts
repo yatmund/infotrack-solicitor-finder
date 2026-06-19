@@ -37,7 +37,7 @@ export function useNewSolicitorAlerts(): NewSolicitorAlertsState {
       });
 
     const source = new EventSource(notificationsStreamUrl());
-    source.onmessage = (event) => {
+    const onAlert = (event: MessageEvent) => {
       try {
         const alert = JSON.parse(event.data) as NewSolicitorAlert;
         setAlerts((prev) => [alert, ...prev].slice(0, MAX_ALERTS));
@@ -47,9 +47,11 @@ export function useNewSolicitorAlerts(): NewSolicitorAlertsState {
         // Ignore malformed events.
       }
     };
+    source.addEventListener('alert', onAlert);
 
     return () => {
       cancelled = true;
+      source.removeEventListener('alert', onAlert);
       source.close();
     };
   }, []);

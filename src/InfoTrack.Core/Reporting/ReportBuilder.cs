@@ -21,16 +21,21 @@ public sealed class ReportBuilder : IReportBuilder
         ArgumentNullException.ThrowIfNull(newSinceLastRun);
         ArgumentNullException.ThrowIfNull(locations);
 
+        // National headline figures and league tables count each firm once, even when it is
+        // listed under several locations. Per-location insights stay per-location (deduped
+        // within each location) so a multi-branch firm still shows up in every city it serves.
+        var firms = SolicitorDeduplicator.DistinctFirms(current);
+
         return new SolicitorReport
         {
             GeneratedAt = generatedAt,
             LocationsSearched = locations.Count,
-            TotalSolicitors = current.Count,
-            AverageRating = AverageRating(current),
+            TotalSolicitors = firms.Count,
+            AverageRating = AverageRating(firms),
             ByLocation = BuildLocationInsights(current, locations),
-            TopRated = RankByRating(current),
-            MostReviewed = RankByReviews(current),
-            QualityMarks = BuildQualityMarkStats(current),
+            TopRated = RankByRating(firms),
+            MostReviewed = RankByReviews(firms),
+            QualityMarks = BuildQualityMarkStats(firms),
             NewSinceLastRun = newSinceLastRun,
         };
     }
@@ -53,9 +58,9 @@ public sealed class ReportBuilder : IReportBuilder
 
         foreach (var location in locations)
         {
-            var inLocation = current
+            var inLocation = SolicitorDeduplicator.DistinctFirms(current
                 .Where(s => string.Equals(s.Location, location, StringComparison.OrdinalIgnoreCase))
-                .ToList();
+                .ToList());
 
             var ranked = RankByRating(inLocation, take: 1);
             var topRated = ranked.Count > 0 ? ranked[0] : null;

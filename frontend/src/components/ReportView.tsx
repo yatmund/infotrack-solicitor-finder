@@ -1,10 +1,15 @@
+import { useMemo, useState } from 'react';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import CardHeader from '@mui/material/CardHeader';
 import Chip from '@mui/material/Chip';
+import FormControl from '@mui/material/FormControl';
+import InputLabel from '@mui/material/InputLabel';
 import LinearProgress from '@mui/material/LinearProgress';
 import Link from '@mui/material/Link';
+import MenuItem from '@mui/material/MenuItem';
+import Select from '@mui/material/Select';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -14,8 +19,63 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import FiberNewIcon from '@mui/icons-material/FiberNew';
-import type { RankedSolicitor, SolicitorSearchResult } from '../types';
+import type { QualityMarkStat, RankedSolicitor, Solicitor, SolicitorSearchResult } from '../types';
 import { Stars } from './Stars';
+
+const ALL_LOCATIONS = '__all__';
+const LEAGUE_SIZE = 10;
+
+/** Every location a firm covers — falls back to its single `location` for un-merged listings. */
+function firmLocations(firm: Solicitor): string[] {
+  return firm.locations.length > 0 ? firm.locations : [firm.location];
+}
+
+function average(values: number[]): number | null {
+  return values.length === 0 ? null : values.reduce((sum, v) => sum + v, 0) / values.length;
+}
+
+function toRanked(firms: Solicitor[]): RankedSolicitor[] {
+  return firms.map((firm, index) => ({
+    rank: index + 1,
+    name: firm.name,
+    location: firmLocations(firm).join(', '),
+    rating: firm.rating?.stars ?? null,
+    reviewCount: firm.rating?.reviewCount ?? 0,
+  }));
+}
+
+function topRated(firms: Solicitor[]): RankedSolicitor[] {
+  const rated = firms.filter((f) => f.rating !== null);
+  rated.sort(
+    (a, b) => b.rating!.stars - a.rating!.stars || b.rating!.reviewCount - a.rating!.reviewCount,
+  );
+  return toRanked(rated.slice(0, LEAGUE_SIZE));
+}
+
+function mostReviewed(firms: Solicitor[]): RankedSolicitor[] {
+  const reviewed = firms.filter((f) => f.rating !== null && f.rating.reviewCount > 0);
+  reviewed.sort(
+    (a, b) => b.rating!.reviewCount - a.rating!.reviewCount || b.rating!.stars - a.rating!.stars,
+  );
+  return toRanked(reviewed.slice(0, LEAGUE_SIZE));
+}
+
+function qualityMarkStats(firms: Solicitor[]): QualityMarkStat[] {
+  if (firms.length === 0) return [];
+  const counts = new Map<string, number>();
+  for (const firm of firms) {
+    for (const mark of firm.qualityMarks) {
+      counts.set(mark, (counts.get(mark) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .map(([mark, count]) => ({
+      mark,
+      count,
+      percentage: Math.round((1000 * count) / firms.length) / 10,
+    }))
+    .sort((a, b) => b.count - a.count || a.mark.localeCompare(b.mark));
+}
 
 function StatCard({ label, value, accent }: { label: string; value: string; accent?: 'primary' | 'secondary' }) {
   return (
@@ -68,21 +128,77 @@ function LeagueTable({ title, rows }: { title: string; rows: RankedSolicitor[] }
   );
 }
 
-export function ReportView({ result, query = '' }: { result: SolicitorSearchResult; query?: string }) {
+export function ReportView({ result }: { result: SolicitorSearchResult }) {
   const { report, solicitors } = result;
   const generated = new Date(report.generatedAt).toLocaleString();
 
-  // The header search box filters the full results table live.
-  const q = query.trim().toLowerCase();
-  const shown = q
-    ? solicitors.filter((s) =>
-        [s.name, s.location, s.address ?? '', s.description ?? '', ...s.qualityMarks]
-          .some((field) => field.toLowerCase().includes(q)),
-      )
-    : solicitors;
+  const [city, setCity] = useState<string>(ALL_LOCATIONS);
+
+  const cities = useMemo(() => {
+    const set = new Set<string>();
+    for (const firm of solicitors) {
+      for (const location of firmLocations(firm)) {
+        set.add(location);
+      }
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [solicitors]);
+
+  // Stats tables recompute against the selected city — "all" shows the national figures.
+  const filtered = useMemo(
+    () =>
+      city === ALL_LOCATIONS
+        ? solicitors
+        : solicitors.filter((firm) => firmLocations(firm).includes(city)),
+    [solicitors, city],
+  );
+
+  const stats = useMemo(
+    () => ({
+      total: filtered.length,
+      averageRating: average(filtered.filter((f) => f.rating !== null).map((f) => f.rating!.stars)),
+      topRated: topRated(filtered),
+      mostReviewed: mostReviewed(filtered),
+      qualityMarks: qualityMarkStats(filtered),
+    }),
+    [filtered],
+  );
+
+  const newSinceLastRun =
+    city === ALL_LOCATIONS
+      ? report.newSinceLastRun
+      : report.newSinceLastRun.filter((s) => firmLocations(s).includes(city));
+  const byLocation =
+    city === ALL_LOCATIONS ? report.byLocation : report.byLocation.filter((l) => l.location === city);
 
   return (
     <Stack spacing={3}>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={2}
+        sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}
+      >
+        <Typography variant="body2" color="text.secondary">
+          Generated {generated}
+        </Typography>
+        <FormControl size="small" sx={{ minWidth: 220 }}>
+          <InputLabel id="city-filter-label">Location</InputLabel>
+          <Select
+            labelId="city-filter-label"
+            label="Location"
+            value={city}
+            onChange={(e) => setCity(e.target.value)}
+          >
+            <MenuItem value={ALL_LOCATIONS}>All locations</MenuItem>
+            {cities.map((c) => (
+              <MenuItem key={c} value={c}>
+                {c}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      </Stack>
+
       <Box
         sx={{
           display: 'grid',
@@ -90,16 +206,16 @@ export function ReportView({ result, query = '' }: { result: SolicitorSearchResu
           gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' },
         }}
       >
-        <StatCard label="Solicitors found" value={report.totalSolicitors.toLocaleString()} accent="primary" />
-        <StatCard label="Locations searched" value={String(report.locationsSearched)} />
-        <StatCard label="Average rating" value={report.averageRating?.toFixed(2) ?? '—'} />
-        <StatCard label="New since last run" value={String(report.newSinceLastRun.length)} accent="secondary" />
+        <StatCard label="Solicitors found" value={stats.total.toLocaleString()} accent="primary" />
+        <StatCard
+          label="Locations"
+          value={city === ALL_LOCATIONS ? String(cities.length) : '1'}
+        />
+        <StatCard label="Average rating" value={stats.averageRating?.toFixed(2) ?? '—'} />
+        <StatCard label="New since last run" value={String(newSinceLastRun.length)} accent="secondary" />
       </Box>
-      <Typography variant="body2" color="text.secondary">
-        Generated {generated}
-      </Typography>
 
-      {report.newSinceLastRun.length > 0 && (
+      {newSinceLastRun.length > 0 && (
         <Card sx={{ borderColor: 'secondary.main', borderWidth: 2 }}>
           <CardHeader
             avatar={<FiberNewIcon color="secondary" />}
@@ -116,7 +232,7 @@ export function ReportView({ result, query = '' }: { result: SolicitorSearchResu
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {report.newSinceLastRun.map((s) => (
+                  {newSinceLastRun.map((s) => (
                     <TableRow key={`${s.location}-${s.name}`} hover>
                       <TableCell>{s.name}</TableCell>
                       <TableCell sx={{ color: 'text.secondary' }}>{s.location}</TableCell>
@@ -147,7 +263,7 @@ export function ReportView({ result, query = '' }: { result: SolicitorSearchResu
                 </TableRow>
               </TableHead>
               <TableBody>
-                {report.byLocation.map((loc) => (
+                {byLocation.map((loc) => (
                   <TableRow key={loc.location} hover>
                     <TableCell>{loc.location}</TableCell>
                     <TableCell align="right">{loc.count}</TableCell>
@@ -163,15 +279,18 @@ export function ReportView({ result, query = '' }: { result: SolicitorSearchResu
       </Card>
 
       <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
-        <LeagueTable title="🏆 Top rated nationally" rows={report.topRated} />
-        <LeagueTable title="💬 Most reviewed" rows={report.mostReviewed} />
+        <LeagueTable
+          title={city === ALL_LOCATIONS ? '🏆 Top rated nationally' : `🏆 Top rated in ${city}`}
+          rows={stats.topRated}
+        />
+        <LeagueTable title="💬 Most reviewed" rows={stats.mostReviewed} />
       </Box>
 
-      {report.qualityMarks.length > 0 && (
+      {stats.qualityMarks.length > 0 && (
         <Card>
           <CardHeader title={<Typography variant="h6">Accreditation coverage</Typography>} />
           <CardContent sx={{ pt: 0 }}>
-            {report.qualityMarks.map((mark) => (
+            {stats.qualityMarks.map((mark) => (
               <Box key={mark.mark} sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1.5 }}>
                 <Box sx={{ flex: 1 }}>
                   <Typography variant="body2" sx={{ mb: 0.5 }}>
@@ -197,8 +316,7 @@ export function ReportView({ result, query = '' }: { result: SolicitorSearchResu
         <CardHeader
           title={
             <Typography variant="h6">
-              All results ({shown.length}
-              {q ? ` of ${solicitors.length}` : ''})
+              All results ({filtered.length})
             </Typography>
           }
         />
@@ -216,7 +334,7 @@ export function ReportView({ result, query = '' }: { result: SolicitorSearchResu
                 </TableRow>
               </TableHead>
               <TableBody>
-                {shown.map((s, i) => (
+                {filtered.map((s, i) => (
                   <TableRow key={`${s.location}-${s.name}-${i}`} hover>
                     <TableCell>
                       <Typography variant="body2" sx={{ fontWeight: 700 }}>

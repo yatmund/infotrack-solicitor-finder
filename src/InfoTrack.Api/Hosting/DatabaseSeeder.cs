@@ -1,3 +1,4 @@
+using InfoTrack.Api.Notifications;
 using InfoTrack.Core.Diagnostics;
 using InfoTrack.Core.Notifications;
 using InfoTrack.Core.Persistence;
@@ -5,6 +6,7 @@ using InfoTrack.Core.Reporting;
 using InfoTrack.Core.Scraping;
 using InfoTrack.Core.Search;
 using InfoTrack.Core.SemanticSearch;
+using InfoTrack.Core.Solicitors;
 using Microsoft.Extensions.Options;
 
 namespace InfoTrack.Api.Hosting;
@@ -21,8 +23,12 @@ internal sealed partial class DatabaseSeeder(
     IOptions<SeedingOptions> options,
     IOptions<SemanticSearchOptions> semanticOptions,
     IEnumerable<INewSolicitorNotifier> notifiers,
+    SseNotificationBroadcaster broadcaster,
     ILogger<DatabaseSeeder> logger) : BackgroundService
 {
+    // Running counter so each injected demo firm gets a unique identity across cycles.
+    private int _demoSequence;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var settings = options.Value;
@@ -87,14 +93,29 @@ internal sealed partial class DatabaseSeeder(
             var result = await search.SearchAsync(new SearchRequest(locations), stoppingToken);
             Log.Completed(logger, result.Solicitors.Count);
 
+            var timestamp = result.Report.GeneratedAt;
+            var newFirms = new List<Solicitor>(result.Report.NewSinceLastRun);
+
+            // Demo aid: inject synthetic new firms on recurring cycles so live notifications can be
+            // shown without waiting for the directory itself to change.
+            if (!isInitial && settings.DemoNewSolicitorsPerCycle > 0)
+            {
+                newFirms.AddRange(await InjectDemoNewSolicitorsAsync(
+                    repository, settings.DemoNewSolicitorsPerCycle, timestamp, stoppingToken));
+            }
+
             // Only notify once firms already existed (no storm on the first-ever seed, where
             // everything is "new").
-            if (hadPriorData && result.Report.NewSinceLastRun.Count > 0)
+            if (hadPriorData && newFirms.Count > 0)
             {
-                await NotifyNewSolicitorsAsync(result.Report, stoppingToken);
+                await NotifyNewSolicitorsAsync(timestamp, newFirms, stoppingToken);
             }
 
             await IndexSemanticSearchAsync(services, stoppingToken);
+
+            // Tell any connected dashboards the data changed so they re-fetch the report live.
+            broadcaster.PublishReportUpdated(
+                new ReportUpdatedEvent(timestamp, result.Report.TotalSolicitors + newFirms.Count - result.Report.NewSinceLastRun.Count));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -107,14 +128,35 @@ internal sealed partial class DatabaseSeeder(
         }
     }
 
-    private async Task NotifyNewSolicitorsAsync(SolicitorReport report, CancellationToken stoppingToken)
+    /// <summary>
+    /// Persists synthetic new firms (for demos) and returns the ones that were genuinely new, so
+    /// they flow through the same notify/refresh path as real newly-appearing solicitors.
+    /// </summary>
+    private async Task<IReadOnlyList<Solicitor>> InjectDemoNewSolicitorsAsync(
+        ISolicitorRepository repository,
+        int count,
+        DateTimeOffset timestamp,
+        CancellationToken stoppingToken)
     {
-        var alert = new NewSolicitorAlert(report.GeneratedAt, report.NewSinceLastRun);
+        var firms = DemoSolicitorGenerator.Create(count, _demoSequence);
+        _demoSequence += count;
+
+        var inserted = await repository.UpsertAsync(firms, timestamp, stoppingToken);
+        Log.DemoInjected(logger, inserted.Count);
+        return inserted;
+    }
+
+    private async Task NotifyNewSolicitorsAsync(
+        DateTimeOffset detectedAt,
+        List<Solicitor> newSolicitors,
+        CancellationToken stoppingToken)
+    {
+        var alert = new NewSolicitorAlert(detectedAt, newSolicitors);
 
         using var activity = InfoTrackDiagnostics.ActivitySource.StartActivity("notify");
         activity?.SetTag("notify.new_count", alert.NewSolicitors.Count);
 
-        Log.NewSolicitors(logger, report.NewSinceLastRun.Count);
+        Log.NewSolicitors(logger, newSolicitors.Count);
 
         foreach (var notifier in notifiers)
         {
@@ -194,6 +236,10 @@ internal sealed partial class DatabaseSeeder(
         [LoggerMessage(Level = LogLevel.Information,
             Message = "Detected {Count} new solicitor(s); dispatching notifications.")]
         public static partial void NewSolicitors(ILogger logger, int count);
+
+        [LoggerMessage(Level = LogLevel.Information,
+            Message = "Injected {Count} synthetic demo solicitor(s).")]
+        public static partial void DemoInjected(ILogger logger, int count);
 
         [LoggerMessage(Level = LogLevel.Warning, Message = "Notifier {Notifier} failed.")]
         public static partial void NotifyFailed(ILogger logger, string notifier, Exception exception);

@@ -22,4 +22,10 @@ public interface ISolicitorRepository
 
     /// <summary>Whether any firms are stored yet (used to suppress the first-seed notification storm).</summary>
     Task<bool> HasAnyAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads every stored firm (one row per location + name), for building a report from the
+    /// already-persisted data without scraping.
+    /// </summary>
+    Task<IReadOnlyList<Solicitor>> GetAllAsync(CancellationToken cancellationToken = default);
 }

@@ -1,23 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
-import Collapse from '@mui/material/Collapse';
+import CircularProgress from '@mui/material/CircularProgress';
 import Container from '@mui/material/Container';
 import IconButton from '@mui/material/IconButton';
-import InputAdornment from '@mui/material/InputAdornment';
-import TextField from '@mui/material/TextField';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
-import CloseIcon from '@mui/icons-material/Close';
-import SearchIcon from '@mui/icons-material/Search';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import infoTrackLogo from './assets/infotrack-logo.png';
-import { getAllCities, getDefaultLocations, searchSolicitors } from './api/client';
+import { getAllCities, getDefaultLocations, getReport, searchSolicitors } from './api/client';
 import { LocationEditor } from './components/LocationEditor';
 import { NotificationsBell } from './components/NotificationsBell';
 import { ReportView } from './components/ReportView';
 import { SemanticSearchDrawer } from './components/SemanticSearchDrawer';
+import { useReportUpdates } from './hooks/useReportUpdates';
 import type { SolicitorSearchResult } from './types';
 
 const FALLBACK_LOCATIONS = [
@@ -39,10 +37,8 @@ export default function App() {
   const [citiesLoading, setCitiesLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState('');
   const [smartSearchOpen, setSmartSearchOpen] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     getDefaultLocations()
@@ -55,11 +51,28 @@ export default function App() {
       });
   }, []);
 
-  useEffect(() => {
-    if (searchOpen) {
-      searchInputRef.current?.focus();
+  // Re-read the latest persisted report (no live scrape). Used on first load and whenever the
+  // background monitor signals — over SSE — that the data changed, so the dashboard stays live.
+  const refreshReport = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const latest = await getReport();
+      // Keep the "run a search" prompt until there's actually seeded data to show.
+      if (latest.solicitors.length > 0) {
+        setResult(latest);
+      }
+    } catch {
+      // Nothing persisted yet (or API not ready) — leave the current view in place.
+    } finally {
+      setRefreshing(false);
     }
-  }, [searchOpen]);
+  }, []);
+
+  useEffect(() => {
+    refreshReport();
+  }, [refreshReport]);
+
+  useReportUpdates(refreshReport);
 
   const runSearch = async () => {
     setLoading(true);
@@ -110,50 +123,20 @@ export default function App() {
           <Box sx={{ flexGrow: 1 }} />
           <NotificationsBell />
           <IconButton
+            onClick={refreshReport}
+            disabled={refreshing}
+            aria-label="Refresh report"
+          >
+            {refreshing ? <CircularProgress size={20} color="inherit" /> : <RefreshIcon />}
+          </IconButton>
+          <IconButton
             color="primary"
             onClick={() => setSmartSearchOpen(true)}
             aria-label="Open smart search"
           >
             <AutoAwesomeIcon />
           </IconButton>
-          <IconButton
-            color={searchOpen ? 'primary' : 'default'}
-            onClick={() => setSearchOpen((open) => !open)}
-            aria-label="Toggle search"
-          >
-            {searchOpen ? <CloseIcon /> : <SearchIcon />}
-          </IconButton>
         </Toolbar>
-
-        <Collapse in={searchOpen}>
-          <Box sx={{ px: 2, pb: 2, bgcolor: 'background.paper' }}>
-            <Container maxWidth="lg" disableGutters>
-              <TextField
-                fullWidth
-                inputRef={searchInputRef}
-                placeholder="What are you looking for? (filters the results below)"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                slotProps={{
-                  input: {
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <SearchIcon color="action" />
-                      </InputAdornment>
-                    ),
-                    endAdornment: query ? (
-                      <InputAdornment position="end">
-                        <IconButton size="small" aria-label="Clear search" onClick={() => setQuery('')}>
-                          <CloseIcon fontSize="small" />
-                        </IconButton>
-                      </InputAdornment>
-                    ) : undefined,
-                  },
-                }}
-              />
-            </Container>
-          </Box>
-        </Collapse>
       </AppBar>
 
       <Container maxWidth="lg" sx={{ py: 4 }}>
@@ -174,11 +157,12 @@ export default function App() {
         )}
 
         {result ? (
-          <ReportView result={result} query={query} />
+          <ReportView result={result} />
         ) : (
-          !loading && (
+          !loading &&
+          !refreshing && (
             <Typography color="text.secondary">
-              Choose locations and run a search to generate a report.
+              No data yet — the monitor is seeding, or choose locations and run a search.
             </Typography>
           )
         )}

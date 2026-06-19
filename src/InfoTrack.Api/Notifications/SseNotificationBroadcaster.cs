@@ -6,9 +6,11 @@ using InfoTrack.Core.Notifications;
 namespace InfoTrack.Api.Notifications;
 
 /// <summary>
-/// In-memory fan-out of <see cref="NewSolicitorAlert"/>s to connected Server-Sent Events clients,
-/// plus a small buffer of recent alerts so a page load can show history. Registered as a singleton
-/// and also as an <see cref="INewSolicitorNotifier"/> so the seeder can publish to it.
+/// In-memory fan-out of events to connected Server-Sent Events clients, plus a small buffer of
+/// recent alerts so a page load can show history. Two event types are emitted: <c>alert</c> (a
+/// <see cref="NewSolicitorAlert"/>) and <c>report-updated</c> (a signal to re-fetch the report).
+/// Registered as a singleton and also as an <see cref="INewSolicitorNotifier"/> so the seeder can
+/// publish to it.
 /// </summary>
 public sealed class SseNotificationBroadcaster : INewSolicitorNotifier
 {
@@ -18,6 +20,7 @@ public sealed class SseNotificationBroadcaster : INewSolicitorNotifier
     private static readonly JsonSerializerOptions SerializerOptions =
         new(JsonSerializerDefaults.Web);
 
+    // Channels carry fully-formed SSE frames ("event: …\ndata: …\n\n").
     private readonly ConcurrentDictionary<Guid, Channel<string>> _subscribers = new();
     private readonly Lock _recentLock = new();
     private readonly Queue<NewSolicitorAlert> _recent = new();
@@ -45,13 +48,22 @@ public sealed class SseNotificationBroadcaster : INewSolicitorNotifier
             }
         }
 
-        var json = JsonSerializer.Serialize(alert, SerializerOptions);
+        Broadcast("alert", alert);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Signals connected clients that the persisted dataset changed and should be re-fetched.
+    /// </summary>
+    public void PublishReportUpdated(ReportUpdatedEvent payload) => Broadcast("report-updated", payload);
+
+    private void Broadcast<T>(string eventName, T payload)
+    {
+        var frame = $"event: {eventName}\ndata: {JsonSerializer.Serialize(payload, SerializerOptions)}\n\n";
         foreach (var channel in _subscribers.Values)
         {
-            channel.Writer.TryWrite(json);
+            channel.Writer.TryWrite(frame);
         }
-
-        return Task.CompletedTask;
     }
 
     /// <summary>Registers a new SSE client and returns its id and a reader of serialized alerts.</summary>

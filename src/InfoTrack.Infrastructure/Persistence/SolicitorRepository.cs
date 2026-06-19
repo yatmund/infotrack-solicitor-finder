@@ -54,6 +54,17 @@ public sealed class SolicitorRepository(SolicitorDbContext dbContext) : ISolicit
     public Task<bool> HasAnyAsync(CancellationToken cancellationToken = default) =>
         dbContext.Solicitors.AnyAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Solicitor>> GetAllAsync(CancellationToken cancellationToken = default)
+    {
+        var entities = await dbContext.Solicitors
+            .AsNoTracking()
+            .OrderBy(s => s.Location)
+            .ThenByDescending(s => s.ReviewCount ?? 0)
+            .ToListAsync(cancellationToken);
+
+        return [.. entities.Select(SolicitorMapper.ToDomain)];
+    }
+
     private static string Identity(string location, string name) =>
         $"{location.Trim().ToLowerInvariant()}|{name.Trim().ToLowerInvariant()}";
 

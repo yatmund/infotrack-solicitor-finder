@@ -24,6 +24,11 @@ public static class SolicitorEndpoints
             .WithName("SearchSolicitors")
             .WithSummary("Searches conveyancing solicitors across the supplied locations and returns an insight report.");
 
+        group.MapGet("/report", async (ISolicitorSearchService searchService, CancellationToken cancellationToken) =>
+                Results.Ok(await searchService.GetCurrentReportAsync(cancellationToken)))
+            .WithName("GetCurrentReport")
+            .WithSummary("Returns an insight report built from the already-persisted data, without scraping.");
+
         return app;
     }
 

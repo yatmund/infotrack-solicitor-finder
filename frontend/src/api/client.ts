@@ -44,6 +44,11 @@ export function searchSolicitors(locations: string[]): Promise<SolicitorSearchRe
   });
 }
 
+/** Reads the latest report from already-persisted data (no live scrape). */
+export function getReport(): Promise<SolicitorSearchResult> {
+  return request<SolicitorSearchResult>('/api/report');
+}
+
 export function semanticSearch(params: SemanticSearchParams): Promise<SemanticSearchResponse> {
   return request<SemanticSearchResponse>('/api/search/semantic', {
     method: 'POST',

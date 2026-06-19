@@ -8,6 +8,8 @@ export interface Rating {
 export interface Solicitor {
   name: string;
   location: string;
+  /** Every location this firm covers, when listings have been merged into one firm. */
+  locations: string[];
   address: string | null;
   phoneNumber: string | null;
   website: string | null;

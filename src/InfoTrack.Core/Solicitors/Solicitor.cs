@@ -11,6 +11,13 @@ public sealed record Solicitor
     /// <summary>The search location this listing was returned under, e.g. "London".</summary>
     public required string Location { get; init; }
 
+    /// <summary>
+    /// Every searched location this firm was found under. Populated when per-location listings
+    /// are collapsed into one firm (see <see cref="SolicitorDeduplicator"/>); empty on a raw
+    /// single-location listing, where <see cref="Location"/> already holds the one location.
+    /// </summary>
+    public IReadOnlyList<string> Locations { get; init; } = [];
+
     /// <summary>Full postal address as advertised, if present.</summary>
     public string? Address { get; init; }
 
@@ -40,4 +47,28 @@ public sealed record Solicitor
     /// against the previous one when detecting newly appearing solicitors.
     /// </summary>
     public string Identity => $"{Location.Trim().ToLowerInvariant()}|{Name.Trim().ToLowerInvariant()}";
+
+    /// <summary>
+    /// Location-independent identity for a firm, used to collapse the same firm into a single
+    /// entry when it is listed under several searched locations — or more than once on one
+    /// results page (e.g. multiple branch offices). Keyed on the directory profile page where
+    /// available, then the firm website, then the name.
+    /// </summary>
+    public string FirmKey
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(ProfilePath))
+            {
+                return ProfilePath.Trim().ToLowerInvariant();
+            }
+
+            if (!string.IsNullOrWhiteSpace(Website))
+            {
+                return Website.Trim().ToLowerInvariant();
+            }
+
+            return Name.Trim().ToLowerInvariant();
+        }
+    }
 }

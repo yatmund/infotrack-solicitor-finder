@@ -31,10 +31,15 @@ var grafana = builder.AddContainer("grafana", "grafana/grafana")
 var enableSemanticSearch = builder.AddParameter("enable-semantic-search");
 
 // Optional outbound webhook for new-solicitor alerts (Slack / Discord / generic incoming webhook).
-// Empty (the default in appsettings.json) disables the notifier. Put the real URL in the AppHost's
-// user-secrets — never appsettings — e.g.
+// Defaults to empty so a fresh clone starts with no configuration (the notifier simply no-ops until
+// a URL is set). To enable, put the real URL in the AppHost's user-secrets — never appsettings — e.g.
 // dotnet user-secrets set "Parameters:notifications-webhook-url" "https://hooks.slack.com/services/…"
-var webhookUrl = builder.AddParameter("notifications-webhook-url", secret: true);
+// We resolve the value ourselves (config first, empty fallback) so the secret parameter is never
+// "unresolved" — an unresolved required parameter would block the api (and the frontend waiting on it).
+var webhookUrl = builder.AddParameter(
+    "notifications-webhook-url",
+    () => builder.Configuration["Parameters:notifications-webhook-url"] ?? string.Empty,
+    secret: true);
 
 // Backend API: depends on the database and waits for it to be ready.
 var api = builder.AddProject<Projects.InfoTrack_Api>("api")

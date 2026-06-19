@@ -33,9 +33,10 @@ public static class NotificationEndpoints
         try
         {
             await context.Response.Body.FlushAsync(cancellationToken);
-            await foreach (var json in reader.ReadAllAsync(cancellationToken))
+            await foreach (var frame in reader.ReadAllAsync(cancellationToken))
             {
-                await context.Response.WriteAsync($"data: {json}\n\n", cancellationToken);
+                // Each frame is already a complete SSE event ("event: …\ndata: …\n\n").
+                await context.Response.WriteAsync(frame, cancellationToken);
                 await context.Response.Body.FlushAsync(cancellationToken);
             }
         }

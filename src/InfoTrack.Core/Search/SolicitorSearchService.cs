@@ -2,6 +2,7 @@ using InfoTrack.Core.Diagnostics;
 using InfoTrack.Core.Persistence;
 using InfoTrack.Core.Reporting;
 using InfoTrack.Core.Scraping;
+using InfoTrack.Core.Solicitors;
 using Microsoft.Extensions.Logging;
 
 namespace InfoTrack.Core.Search;
@@ -50,7 +51,29 @@ public sealed partial class SolicitorSearchService(
         return new SolicitorSearchResult
         {
             Report = report,
-            Solicitors = solicitors,
+            // One row per firm: a firm listed under several locations (or repeated on a page)
+            // collapses to a single entry covering every location it serves.
+            Solicitors = SolicitorDeduplicator.DistinctFirms(solicitors),
+        };
+    }
+
+    public async Task<SolicitorSearchResult> GetCurrentReportAsync(CancellationToken cancellationToken = default)
+    {
+        var solicitors = await repository.GetAllAsync(cancellationToken);
+
+        var locations = solicitors
+            .Select(s => s.Location)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(location => location, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // No diff on a plain read — newly-appearing firms are surfaced live via notifications.
+        var report = reportBuilder.Build(solicitors, [], locations, timeProvider.GetUtcNow());
+
+        return new SolicitorSearchResult
+        {
+            Report = report,
+            Solicitors = SolicitorDeduplicator.DistinctFirms(solicitors),
         };
     }
 
