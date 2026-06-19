@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/InfoTrack.Api/InfoTrack.Api.csproj" />
+    <Project Path="src/InfoTrack.AppHost/InfoTrack.AppHost.csproj" />
+    <Project Path="src/InfoTrack.Core/InfoTrack.Core.csproj" />
+    <Project Path="src/InfoTrack.Infrastructure/InfoTrack.Infrastructure.csproj" />
+    <Project Path="src/InfoTrack.ServiceDefaults/InfoTrack.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/InfoTrack.IntegrationTests/InfoTrack.IntegrationTests.csproj" />
+    <Project Path="tests/InfoTrack.UnitTests/InfoTrack.UnitTests.csproj" />
+  </Folder>
+</Solution>

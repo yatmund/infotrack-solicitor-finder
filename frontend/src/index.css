@@ -1,0 +1,5 @@
+/* Global resets and typography are provided by MUI's CssBaseline + theme.
+   Lato is loaded via @fontsource in main.tsx. */
+:root {
+  color-scheme: light;
+}

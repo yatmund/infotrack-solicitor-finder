@@ -1,0 +1,53 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = crlf
+insert_final_newline = true
+indent_style = space
+trim_trailing_whitespace = true
+
+[*.{cs,csx}]
+indent_size = 4
+dotnet_sort_system_directives_first = true
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_prefer_braces = true:silent
+
+# Fluent / LINQ method chains (e.g. .Where(...).ToListAsync()) should be one call per line.
+# Honored by Rider / ReSharper; the .NET SDK formatter has no equivalent rule, so elsewhere
+# this is a convention applied by hand.
+resharper_wrap_chained_method_calls = chop_always
+resharper_csharp_wrap_chained_method_calls = chop_always
+
+# --- Analyzer rule tuning -------------------------------------------------
+# We run with TreatWarningsAsErrors=true. The rules below are valuable in a
+# reusable library but produce noise in an application of this size, so they
+# are relaxed deliberately rather than suppressed ad-hoc in code.
+
+# "Catch a more specific exception" – the global exception handler is
+# intentionally a catch-all boundary.
+dotnet_diagnostic.CA1031.severity = none
+# "Mark type as internal" – Core exposes a deliberate public domain model.
+dotnet_diagnostic.CA1515.severity = none
+# "Avoid uninstantiated internal classes" – EF entities / DI-resolved types.
+dotnet_diagnostic.CA1812.severity = none
+# Localisation rules – not relevant for a single-locale internal tool.
+dotnet_diagnostic.CA1303.severity = none
+# "Use ConfigureAwait" – not needed in ASP.NET Core request code.
+dotnet_diagnostic.CA2007.severity = none
+# "URI parameters should not be strings" – we model URLs as strings at the edge.
+dotnet_diagnostic.CA1054.severity = none
+dotnet_diagnostic.CA1056.severity = none
+
+# Test projects: allow Method_Scenario_Expectation naming and instance test methods.
+[tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1822.severity = none
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CA1861.severity = none
+
+[*.{json,yml,yaml,ts,tsx,js,jsx,css,html}]
+indent_size = 2
+
+[*.{props,targets,csproj}]
+indent_size = 2

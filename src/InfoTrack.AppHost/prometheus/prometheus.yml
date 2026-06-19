@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # The API exposes /metrics on the fixed host port 9464 (set in the AppHost). From inside the
+  # Prometheus container the host is reachable via host.docker.internal (Docker Desktop).
+  - job_name: infotrack-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:9464"]

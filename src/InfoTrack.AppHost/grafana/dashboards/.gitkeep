@@ -1,0 +1,3 @@
+# Provisioned Grafana dashboards live here (bind-mounted to /var/lib/grafana/dashboards).
+# Empty by default — the Prometheus datasource is provisioned, so use Explore or import a
+# community OTel/ASP.NET Core dashboard to get started.
